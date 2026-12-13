@@ -31,6 +31,38 @@
 
 static pam_handle_t *pam_handle;
 
+static bool service_exists(const char *name) {
+    static const char *dirs[] = { "/etc/pam.d", "/usr/lib/pam.d", NULL };
+    char path[256];
+    int i;
+
+    for (i = 0; dirs[i] != NULL; i++) {
+        snprintf(path, sizeof(path), "%s/%s", dirs[i], name);
+        if (access(path, F_OK) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// service_name picks the PAM service used for the password check. A dedicated
+// SERVICE_NAME file always wins. Otherwise try system logins before falling
+// back to "other".
+static const char *service_name(void) {
+    static const char *fallbacks[] = { "system-local-login", "system-auth", NULL };
+    int i;
+
+    if (service_exists(SERVICE_NAME)) {
+        return SERVICE_NAME;
+    }
+    for (i = 0; fallbacks[i] != NULL; i++) {
+        if (service_exists(fallbacks[i])) {
+            return fallbacks[i];
+        }
+    }
+    return SERVICE_NAME;
+}
+
 static void change_identity (struct passwd *pw) {
     if (initgroups(pw->pw_name, pw->pw_gid) == -1)
         _Exit(1);
@@ -141,7 +173,7 @@ bool canUnlock(const char *username, const char *password) {
         conv, data
     };
 
-    int result = pam_start(SERVICE_NAME, username, &pam_conv, &pam_handle);
+    int result = pam_start(service_name(), username, &pam_conv, &pam_handle);
     if (result != PAM_SUCCESS) {
         err("pam_start");
     }
